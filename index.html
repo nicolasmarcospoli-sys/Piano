@@ -56,7 +56,7 @@ body.scoreonly #scoreWrap{flex:1 1 auto;overflow:auto;touch-action:pan-x pan-y}
 #menu.show,#hist.show{display:block}
 #menu .row,#hist .row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #1f2430}#menu .row:last-child,#hist .row:last-child{border:0}
 #toast{position:fixed;left:50%;top:44px;transform:translateX(-50%);background:#20242f;border:1px solid var(--line);padding:7px 12px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;white-space:nowrap}
-#toast.show{opacity:1}
+#toast.show{opacity:1}#toast{white-space:normal;max-width:calc(100vw - 24px);text-align:center;line-height:1.35}
 #flash{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 5px var(--bad);opacity:0;transition:opacity .25s;z-index:7}#flash.show{opacity:1;transition:none}#flash.amb{box-shadow:inset 0 0 0 5px #f0b541}
 body.listen .pr,body.listen #stats .ok,body.listen #stats .bad{display:none}
 .act .b.on{background:#f0c75e;border-color:#f0c75e}
@@ -277,7 +277,7 @@ body.dark #loopBox{background:rgba(240,170,90,.10);outline-color:rgba(240,170,90
 const $=id=>document.getElementById(id),B=document.body;
 // datos de cada persona (usuario sin clave): historial, días de práctica y fecha de la última copia
 const UKEYS=new Set(['hist','days','bk']),ukey=k=>{let u=null;try{u=JSON.parse(localStorage.getItem('pp.cu'))}catch{}return UKEYS.has(k)&&u?'pp.u.'+u+'.'+k:'pp.'+k};
-const store={get(k,d){try{const v=localStorage.getItem(ukey(k));return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(ukey(k),JSON.stringify(v))}catch{}}};
+const store={get(k,d){try{const v=localStorage.getItem(ukey(k));return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(ukey(k),JSON.stringify(v))}catch(e){if(!store.warned){store.warned=1;setTimeout(()=>toast('⚠ No se pudo guardar el progreso: el almacenamiento del navegador está lleno. Exportá el historial (📊) para no perderlo.',7000))}}}};
 function toast(t,ms=1800){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),ms)}
 
 /* ---------- MusicXML → notas ---------- */
@@ -322,7 +322,8 @@ function parseMusicXML(txt){
   const beat=bars.length?bars[bars.length-1].t+bars[bars.length-1].len:0;
   notes.sort((a,b)=>a.t-b.t||a.m-b.m);
   const title=(doc.querySelector('work-title')||doc.querySelector('movement-title')||{}).textContent||'Sin título';
-  return {title,tempo:tempo||100,notes,bars,end:beat,pedal:pedal.sort((a,b)=>a.t-b.t)};
+  if(!bars.length||!notes.length)throw new Error('la partitura no tiene '+(bars.length?'notas':'compases'));
+  return {title,tempo:tempo>0?tempo:100,notes,bars,end:beat,pedal:pedal.sort((a,b)=>a.t-b.t)};
 }
 
 /* ---------- interpretación: obras sin fuerza escrita (o todas las notas iguales) reciben una dinámica musical ---------- */
@@ -517,7 +518,7 @@ $('diagBtn').onclick=async()=>{const o=$('diagOut');o.style.display='block';cons
   try{const acc=await navigator.requestMIDIAccess();const ins=[...acc.inputs.values()];
     L.push('✅ Permiso MIDI concedido');L.push((ins.length?'✅ Piano detectado: '+ins.map(i=>i.name).join(', '):'❌ No se detecta el piano: revisá cable OTG, que el piano esté encendido, y desenchufá/enchufá'));
     if(ins.length){L.push('👉 Tocá una tecla del piano…');const ki=L.length-1;L.push('👉 Pisá el pedal de sustain…');const pi=L.length-1;w();
-      ins.forEach(i=>i.addEventListener('midimessage',e=>{const c=e.data[0]&0xf0;if(c===0x90&&e.data[2]>0){L[ki]='✅ Tecla recibida: '+noteName({s:null,m:e.data[1]})+(Math.floor(e.data[1]/12)-1)+' — ¡todo funciona!';w()}
+      ins.forEach(i=>!i._diag&&(i._diag=1)&&i.addEventListener('midimessage',e=>{const c=e.data[0]&0xf0;if(c===0x90&&e.data[2]>0){L[ki]='✅ Tecla recibida: '+noteName({s:null,m:e.data[1]})+(Math.floor(e.data[1]/12)-1)+' — ¡todo funciona!';w()}
         else if(c===0xB0&&e.data[1]===64){L[pi]=(e.data[2]>=64?'✅ Pedal pisado':'✅ Pedal suelto')+' — el sustain llega a la app';w()}}))}
     connectMIDI()}catch(e){L.push('❌ Permiso MIDI denegado: en Chrome, ⋮ → Configuración → Configuración de sitios → Dispositivos MIDI')}
   w()};
@@ -590,11 +591,11 @@ function tick(ts){
   if(S.playing&&S.song){const r=range(),ra=runA(r);let adv=dt/beatSec();
     if(waitOn()&&S.waitIdx>=0){const t=S.song.notes[S.waitIdx].t;if(S.pos+adv>=t)adv=Math.max(0,t-S.pos)}
     const np=S.pos+adv;
-    for(const n of S.song.notes){if(n.t>=S.pos&&n.t<np&&n.t>=ra&&n.t<r.z&&!mine(n)&&!n._auto){n._auto=1;S.sus.delete(n.m);noteOn(n.m,n.vx??(n.v||.5));S.autoOn.set(n.m,n.t+n.d);if(!S.held.has(n.m))fx.set(n.m,{t0:performance.now(),t1:0,c:n.h==='R'?'#5b8ed6':'#d4995a'})}}
+    for(const n of S.song.notes){if(n.t>=np)break;if(n.t>=S.pos&&n.t>=ra&&n.t<r.z&&!mine(n)&&!n._auto){n._auto=1;S.sus.delete(n.m);noteOn(n.m,n.vx??(n.v||.5));S.autoOn.set(n.m,n.t+n.d);if(!S.held.has(n.m))fx.set(n.m,{t0:performance.now(),t1:0,c:n.h==='R'?'#5b8ed6':'#d4995a'})}}
     const pd=pedalDown(np);if(pd!==!!S._pd){S._pd=pd;sndPedal(pd)}for(const[m,end]of S.autoOn){if(np>=end){if(pd)S.sus.add(m);else noteOff(m);S.autoOn.delete(m);const f=fx.get(m);if(f&&!S.held.has(m))f.t1=performance.now()}}if(!pd&&S.sus.size)releaseSus();
     const fb=Math.floor(np+1e-6),cin=np<ra-1e-6;if(fb!==S.lastBeat&&(fb>=ra||cin)&&adv>0){S.lastBeat=fb;const bar=S.song.bars.find(b=>fb>=b.t&&fb<b.t+b.len);click(cin?fb===S.cin0:bar&&Math.abs(fb-bar.t)<1e-6,cin)}
     S.pos=np;
-    if(S.waitIdx===-2||S.pos>=r.z){passEnd();if(S.loop)resetRun();else{setPlay(false);if(!$('result').classList.contains('show'))toast('Fin · ✔ '+S.ok+'  ✖ '+S.bad,3000)}}
+    if(S.pos>=r.z){passEnd();if(S.loop)resetRun();else{setPlay(false);if(!$('result').classList.contains('show'))toast('Fin · ✔ '+S.ok+'  ✖ '+S.bad,3000)}}
   }
   recTick(dt);practiceClock(dt);pedTrack(dt);pedUI();stepInertia();drawRoll();drawKb();updateCursor();followScore();navUI();paintScore();requestAnimationFrame(tick)}
 
@@ -630,7 +631,7 @@ const dayKey=(t=Date.now())=>{const d=new Date(t);return d.getFullYear()+'-'+Str
 let pcAcc=0;// cuenta solo si está practicando y tocó una tecla en los últimos 20 s
 function practiceClock(dt){if(!S.playing||!practicing()||performance.now()-(S.lastKey||-1e9)>20000)return;pcAcc+=dt;if(pcAcc>=10)flushClock()}
 function flushClock(){if(pcAcc<=0)return;const D=store.get('days',{}),k=dayKey();D[k]=(D[k]||0)+pcAcc;pcAcc=0;store.set('days',D)}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushClock()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushClock();if(S.replaying)replayStop();else if(S.playing)setPlay(false)}});
 function practiceSummary(){flushClock();const D=store.get('days',{}),ago=i=>D[dayKey(Date.now()-i*864e5)]||0;let week=0;for(let i=0;i<7;i++)week+=ago(i);
   let st=0,i=ago(0)>=60?0:1;while(ago(i)>=60){st++;i++}return{today:Math.round(ago(0)/60),week:Math.round(week/60),st}}
 const fmtMin=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'');
@@ -727,18 +728,23 @@ function drawGlow(x,g,H,d,now){for(const[m,f0]of fx){const k=g[m];if(!k||!f0.lbl
 kb.addEventListener('pointerdown',e=>{const r=kb.getBoundingClientRect(),d=devicePixelRatio||1,g=keyGeom(kb.width),px=(e.clientX-r.left)*d,py=(e.clientY-r.top)*d;
   let hit=null;for(const m in g){const k=g[m];if(k.b&&px>=k.x&&px<k.x+k.w&&py<kb.height*.62)hit=+m}
   if(hit==null)for(const m in g){const k=g[m];if(!k.b&&px>=k.x&&px<k.x+k.w)hit=+m}
-  if(hit!=null){press(hit,.7,true);const up=()=>{release(hit);removeEventListener('pointerup',up)};addEventListener('pointerup',up)}});
+  if(hit!=null){press(hit,.7,true);const id=e.pointerId,up=ev=>{if(ev.pointerId!==id)return;release(hit);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};addEventListener('pointerup',up);addEventListener('pointercancel',up)}});
 
 /* ---------- partitura: una sola línea horizontal que sigue la ejecución ---------- */
 let osmd=null;
 async function renderScore(){
-  if(B.classList.contains('noscore')||!S.xml)return;
+  if(B.classList.contains('noscore')||!S.xml)return;const my=renderScore.n=(renderScore.n||0)+1;
   if(S.xml.includes('<!--solo-cascada-->')){osmd=null;rectCache=[];$('score').innerHTML='<div style="padding:12px 14px;color:'+(S.dark?'#b9bec7':'#555')+';font:14px system-ui">🎧 Esta obra viene de una interpretación grabada: no tiene partitura escrita. Se practica con la cascada; los “compases” son tramos de tiempo.</div>';place($('cur'),null);place($('loopBox'),null);return}
   const page=B.classList.contains('scoreonly');painted=[];paintSig='';progScrollT=performance.now();
-  $('score').innerHTML='';rectCache=[];osmd=new opensheetmusicdisplay.OpenSheetMusicDisplay('score',{autoResize:false,backend:'svg',renderSingleHorizontalStaffline:!page,
+  $('score').innerHTML='';rectCache=[];const o=new opensheetmusicdisplay.OpenSheetMusicDisplay('score',{autoResize:false,backend:'svg',renderSingleHorizontalStaffline:!page,
     drawTitle:false,drawSubtitle:false,drawComposer:false,drawCredits:false,drawPartNames:false,drawLyrics:false,drawMeasureNumbers:true,defaultColorMusic:S.dark?DARK.ink:'#000000'});
-  if(S.dark)osmd.EngravingRules.StaffLineColor=DARK.staff;
-  await osmd.load(S.xml);osmd.zoom=page?S.zoom:1;osmd.render();
+  if(S.dark)o.EngravingRules.StaffLineColor=DARK.staff;
+  // una sola línea de verdad: el motor la partía en filas al pasar 32.767 px (47 obras largas: la cinta quedaba en blanco a mitad de obra)
+  if(!page)o.EngravingRules.SheetMaximumWidth=1e7;
+  await o.load(S.xml);if(my!==renderScore.n)return;
+  // obra larga: el dibujo ocupa la pantalla unos segundos; primero se muestra el aviso (un cuadro) y después se dibuja
+  if(S.song&&S.song.notes.length>1500){toast('Dibujando la partitura (obra larga)…',6000);await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));if(my!==renderScore.n)return}
+  osmd=o;o.zoom=page?S.zoom:1;o.render();
   if(page){scoreTop=0;progScrollT=performance.now();buildGmap();updateLoopBox();updateCursor(true);return}
   // escalar para que el sistema (ambos pentagramas) entre en el alto de la franja
   // alto según las líneas de los pentagramas (no las notas con líneas adicionales), con margen para ellas
@@ -746,9 +752,12 @@ async function renderScore(){
   const tops=[],bots=[];for(const ml of osmd.GraphicSheet.MeasureList){const v=(ml||[]).filter(Boolean);if(!v.length)continue;const f=v[0].PositionAndShape,l=v[v.length-1].PositionAndShape;tops.push(f.AbsolutePosition.y+Math.min(0,f.BorderTop));bots.push(l.AbsolutePosition.y+Math.max(4,l.BorderBottom))}
   const q=(arr,p)=>{const x=[...arr].sort((m,n)=>m-n);return x[Math.min(x.length-1,Math.floor(p*(x.length-1)))]};
   const y0=q(tops,.08)-1.2,y1=q(bots,.92)+1.2,H=$('scoreWrap').clientHeight;
-  rectCache=[];if(H>0&&y1>y0){osmd.zoom=Math.max(.3,Math.min(2.2,H/((y1-y0)*10)));osmd.render();scoreTop=y0*10*osmd.zoom;$('scoreWrap').scrollTop=scoreTop}
-  progScrollT=performance.now();buildGmap();updateLoopBox();updateCursor(true)}
+  rectCache=[];if(H>0&&y1>y0){const z=Math.max(.3,Math.min(2.2,H/((y1-y0)*10)));svgZoom(z);scoreTop=y0*10*z;$('scoreWrap').scrollTop=scoreTop}
+  rsH=H;progScrollT=performance.now();buildGmap();updateLoopBox();updateCursor(true)}
 let scoreTop=0;
+// agrandar/achicar lo ya dibujado (dibujo hecho con zoom 1): igual que dibujar con ese zoom, sin repetir el cálculo
+function svgZoom(z){for(const sv of $('score').querySelectorAll('svg')){const w=+sv.getAttribute('width'),h=+sv.getAttribute('height');if(!w||!h)continue;
+  if(!sv.getAttribute('viewBox'))sv.setAttribute('viewBox','0 0 '+w+' '+h);sv.setAttribute('width',w*z);sv.setAttribute('height',h*z)}}
 // mapa (tiempo, altura) → elementos dibujados, para pintar la nota que hay que tocar
 let gmap=new Map(),painted=[],paintSig='';
 const gkey=(t,m)=>Math.round(t*48)+'|'+m;
@@ -802,10 +811,10 @@ function syncRange(){$('from').value=S.from;$('to').value=S.to;updateLoopBox();l
 function seg(k,v){document.querySelectorAll(`[data-${k}]`).forEach(b=>b.classList.toggle('on',b.dataset[k]===String(v)))}
 $('play').onclick=()=>S.replaying?replayStop():setPlay(!S.playing);
 $('restart').onclick=()=>{replayStop();$('result').classList.remove('show');S.ok=0;S.bad=0;stats();resetRun();toast('Desde el principio · puntaje en cero',1400)};
-function setAct(a){S.act=a;store.set('act',a);seg('act',a);B.classList.toggle('listen',a==='listen');if(S.song)resetRun()}
+function setAct(a){if(S.playing)setPlay(false);S.act=a;store.set('act',a);seg('act',a);B.classList.toggle('listen',a==='listen');if(S.song)resetRun()}
 document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>setAct(b.dataset.act));
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;store.set('mode',S.mode);seg('mode',S.mode);resetRun()});
-document.querySelectorAll('[data-hand]').forEach(b=>b.onclick=()=>{S.hand=b.dataset.hand;store.set('hand',S.hand);seg('hand',S.hand);resetRun()});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(S.playing)setPlay(false);S.mode=b.dataset.mode;store.set('mode',S.mode);seg('mode',S.mode);resetRun()});
+document.querySelectorAll('[data-hand]').forEach(b=>b.onclick=()=>{if(S.playing)setPlay(false);S.hand=b.dataset.hand;store.set('hand',S.hand);seg('hand',S.hand);resetRun()});
 document.querySelectorAll('[data-sh]').forEach(b=>b.onclick=()=>{store.set('sh',+b.dataset.sh);setSh(+b.dataset.sh)});
 document.querySelectorAll('[data-names]').forEach(b=>b.onclick=()=>{S.names=+b.dataset.names;store.set('names',S.names);seg('names',S.names);drawKb()});
 document.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUI(b.dataset.ui));
@@ -843,7 +852,8 @@ $('fsBtn').onclick=fullscreen;
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;if(e.code==='Space'){e.preventDefault();$('play').onclick()}});
 S.fit=store.get('fit',true);$('fitBtn').classList.toggle('on',S.fit);
 $('fitBtn').onclick=()=>{S.fit=!S.fit;store.set('fit',S.fit);$('fitBtn').classList.toggle('on',S.fit);fitRange();drawKb();toast(S.fit?'Teclado: solo las teclas de la obra':'Teclado amplio',1200)};
-let rz;addEventListener('resize',()=>{fitRange();drawKb();clearTimeout(rz);rz=setTimeout(()=>{updateLoopBox();updateCursor(true)},150)});
+let rz,rsH=0;addEventListener('resize',()=>{fitRange();drawKb();clearTimeout(rz);rz=setTimeout(()=>{updateLoopBox();updateCursor(true);
+  const h=$('scoreWrap').clientHeight;if(rsH&&h&&Math.abs(h-rsH)>40&&!S.playing&&!S.replaying&&!B.classList.contains('scoreonly'))renderScore();rsH=h},300)});
 
 /* ---------- biblioteca: servidor + guardadas en el dispositivo (IndexedDB) ---------- */
 const idb=()=>new Promise((ok,ko)=>{const r=indexedDB.open('piano-practica',1);r.onupgradeneeded=()=>r.result.createObjectStore('songs');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
@@ -859,7 +869,9 @@ async function loadXML(txt,name){
 /* ---------- historial de práctica (por obra, en este dispositivo) ---------- */
 const HK='hist';
 const HIST_ALIAS={};// título viejo -> título nuevo: si una obra cambia de nombre, su progreso la sigue
-function hist(){const H=store.get(HK,{});let ch=0;for(const o in HIST_ALIAS)if(H[o]){const n=HIST_ALIAS[o];H[n]=(H[n]||[]).concat(H[o]).sort((a,b)=>a.d-b.d);delete H[o];ch=1}if(ch)store.set(HK,H);return H}
+let histC={raw:undefined,H:{}};// undefined = todavía no leído (null = no hay historial guardado)
+function histRaw(){const raw=(()=>{try{return localStorage.getItem(ukey(HK))}catch{return null}})();if(raw!==histC.raw){let H={};try{H=raw?JSON.parse(raw):{}}catch{}histC={raw,H:H&&typeof H==='object'?H:{}}}return histC.H}
+function hist(){const H=histRaw();let ch=0;for(const o in HIST_ALIAS)if(H[o]){const n=HIST_ALIAS[o];H[n]=(H[n]||[]).concat(H[o]).sort((a,b)=>a.d-b.d);delete H[o];ch=1}if(ch)store.set(HK,H);return H}
 function histOf(t){return hist()[t]||[]}
 function mastered(t){return histOf(t).some(x=>x.dom)}
 function mark(t){const h=histOf(t);return h.some(x=>x.dom)?'⭐ ':h.length?'◐ ':''}
