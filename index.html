@@ -174,7 +174,7 @@ body.pc #drawer{width:min(520px,92vw)}
 #uList{display:flex;flex-wrap:wrap;gap:6px}#uList .b{height:36px;padding:0 14px}
 #uName{flex:1;height:36px;background:#262a31;border:1px solid #363a43;border-radius:8px;color:#eceef1;padding:0 10px;font-size:15px;min-width:0}
 /* ---------- 🔁 tramo, volver al compás actual, partitura oscura (2026-11-28) ---------- */
-#scoreWrap{overscroll-behavior:contain}/* deslizar la partitura hasta el borde no "vuelve atrás" en el navegador */
+#scoreWrap{overscroll-behavior:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:pointer}/* deslizar la partitura hasta el borde no "vuelve atrás" en el navegador */
 #bar #loopBtn.on{background:#3a3222!important;border-color:#8a7140!important;color:#ecd59c}
 #loopBtn .lt{font:600 11.5px system-ui;font-variant-numeric:tabular-nums}
 #selBar{position:absolute;left:50%;bottom:calc(var(--kbh) + 10px);transform:translateX(-50%);z-index:6;display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;width:max-content;max-width:calc(100% - 16px);background:#1c1f25f5;border:1px solid #8a7140;border-radius:12px;padding:7px 9px;box-shadow:0 10px 28px #000a;color:var(--fg)}
@@ -255,7 +255,7 @@ body.dark #loopBox{background:rgba(240,170,90,.10);outline-color:rgba(240,170,90
   <div class="row sq"><span>Sonido del piano <span class="lbl" id="sqInfo"></span></span><div class="seg"><button class="b" data-sq="0" title="Incluido en la app: no descarga nada, suena sin internet">Básico</button><button class="b" data-sq="1" title="4 capas de fuerza, estéreo · descarga ~15 MB una vez">Estándar</button><button class="b" data-sq="2" title="8 capas de fuerza + ruido de apagadores + resonancia con pedal · ~33 MB una vez">Alto</button><button class="b" data-sq="3" title="Las 16 capas de fuerza + apagadores + ruido del pedal + resonancia · ~63 MB una vez">Máximo</button></div></div>
   <div class="row lbl" style="line-height:1.45">Básico = incluido · Estándar ~15 MB · Alto ~33 MB · Máximo ~63 MB (se descarga una vez y queda en el teléfono; mejor con Wi-Fi).</div>
   <div class="row lbl">Sonido: Salamander Grand Piano V3 (Yamaha C5) · Alexander Holm · CC-BY 3.0</div>
-  <div class="row lbl" style="line-height:1.45">Tocá un compás de la partitura para saltar ahí. 🔁 = repetir un tramo: tocás el primer y el último compás en la partitura.</div>
+  <div class="row lbl" style="line-height:1.45">Tocá un compás de la partitura para saltar ahí. 🔁 = repetir un tramo: tocás el primer y el último compás en la partitura. Atajo: mantené apretado el primer compás y deslizá hasta el último (con el mouse, arrastrá).</div>
   <div class="row lbl" style="line-height:1.45;display:block">Sustain: “Ped” junto al teclado. <b style="color:#d9c08a">Relleno dorado</b> = pedal pisado (en 🎧, el de la app) · <b style="color:#d9c08a">borde dorado</b> = la obra pide pedal · franja dorada a la izquierda de la cascada = tramos con pedal. 🩺 Probar también detecta tu pedal.</div>
 </div>
 <div id="hist"></div>
@@ -799,7 +799,7 @@ function followScore(){if(!(S.playing||S.replaying)||!S.song||!osmd||B.classList
   progScrollT=performance.now();w.scrollLeft+=(target-w.scrollLeft)*.18;w.scrollTop=scoreTop}
 function updateLoopBox(){const lb=$('loopBox');if(!S.song||(S.from===1&&S.to===S.song.bars.length)){lb.style.display='none';return}
   const a=barRect(S.from-1),z=barRect(S.to-1);if(!a||!z){lb.style.display='none';return}place(lb,{x:a.x,y:a.y,w:z.x+z.w-a.x,h:a.h})}
-$('scoreWrap').addEventListener('click',e=>{if(!osmd||!S.song||pinch.done>performance.now()-300)return;const w=$('scoreWrap').getBoundingClientRect(),px=e.clientX-w.left+$('scoreWrap').scrollLeft,py=e.clientY-w.top+$('scoreWrap').scrollTop,pg=B.classList.contains('scoreonly');
+$('scoreWrap').addEventListener('click',e=>{if(!osmd||!S.song||pinch.done>performance.now()-300||performance.now()-LP.done<450)return;const w=$('scoreWrap').getBoundingClientRect(),px=e.clientX-w.left+$('scoreWrap').scrollLeft,py=e.clientY-w.top+$('scoreWrap').scrollTop,pg=B.classList.contains('scoreonly');
   let bar=-1;for(let i=0;i<S.song.bars.length;i++){const r=barRect(i);if(r&&px>=r.x&&px<=r.x+r.w&&(!pg||py>=r.y&&py<=r.y+r.h)){bar=i;break}}
   if(bar<0)return;
   if(TR.on){tramoTap(bar+1);return}
@@ -1127,6 +1127,40 @@ function tramoUI(){const el=$('selBar');el.classList.toggle('show',TR.on);if(!TR
     if(k==='f-')TR.f=Math.max(1,TR.f-1);if(k==='f+'){TR.f=Math.min(N,TR.f+1);TR.t=Math.max(TR.t,TR.f)}if(k==='t-'){TR.t=Math.max(1,TR.t-1);TR.f=Math.min(TR.f,TR.t)}if(k==='t+')TR.t=Math.min(N,TR.t+1);
     TR.step=2;tramoPrev();tramoUI()});
   el.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.a;tramoClose(a==='ok'?true:a==='all'?'all':false)})}
+// mantener apretado (≈0,45 s) un compás, o arrastrar con el mouse: elegir el tramo directo sobre la partitura
+function barAt(cx,cy){if(!osmd||!S.song)return -1;const w=$('scoreWrap'),r0=w.getBoundingClientRect(),px=cx-r0.left+w.scrollLeft,py=cy-r0.top+w.scrollTop,pg=B.classList.contains('scoreonly');
+  for(let i=0;i<S.song.bars.length;i++){const r=barRect(i);if(r&&px>=r.x&&px<=r.x+r.w&&(!pg||py>=r.y&&py<=r.y+r.h))return i}return -1}
+const LP={id:null,x:0,y:0,t0:0,b0:-1,an:-1,on:false,mouse:false,done:-1e9,tm:0,snap:null};
+// ¿el gesto del dedo ocurrió antes de los 0,45 s? (hora real del evento: con el teléfono ocupado el aviso puede llegar tarde)
+const lpEarly=e=>!LP.mouse&&e.timeStamp-LP.t0<450;
+// deshacer una selección que en realidad era un toque o un deslizamiento
+function lpUndo(){if(!LP.on)return;LP.on=false;const s=LP.snap;if(!s||!s.on)tramoClose(false);else{TR.f=s.f;TR.t=s.t;TR.step=s.step;tramoPrev();tramoUI()}}
+// si ya hay un primer compás elegido (esperando el último), mantener apretado OTRO compás lo toma como el último (un clic lento no reinicia)
+function lpStart(){const keep=TR.on&&TR.step===1&&TR.f!==LP.b0+1;LP.snap={on:TR.on,f:TR.f,t:TR.t,step:TR.step};if(!TR.on)tramoOpen();if(!TR.on)return;LP.on=true;
+  if(keep){LP.an=TR.f-1;lpMove(LP.b0)}else{LP.an=LP.b0;TR.f=TR.t=LP.b0+1;TR.step=1;tramoPrev();tramoUI()}try{navigator.vibrate&&navigator.vibrate(15)}catch{}}
+function lpMove(b){if(!LP.on||b<0)return;const a=LP.an+1,z=b+1;TR.f=Math.min(a,z);TR.t=Math.max(a,z);TR.step=TR.f===TR.t?1:2;tramoPrev();tramoUI()}
+(()=>{const sw=$('scoreWrap');
+  // el navegador no debe "arrastrar" el dibujo de la partitura como una imagen (se tragaba el soltar y los clics siguientes)
+  sw.addEventListener('dragstart',e=>e.preventDefault());
+  sw.addEventListener('pointerdown',e=>{if(LP.id!==null&&(LP.id===e.pointerId||!LP.on)){clearTimeout(LP.tm);LP.id=null;LP.on=false}// estado colgado: se limpia
+    if(LP.id!==null||e.button>0||pinch.pts.size>1)return;const b=barAt(e.clientX,e.clientY);if(b<0)return;
+    Object.assign(LP,{id:e.pointerId,x:e.clientX,y:e.clientY,t0:e.timeStamp,b0:b,on:false,mouse:e.pointerType==='mouse'});clearTimeout(LP.tm);
+    // a los 0,45 s, pero recién después del próximo cuadro: así se procesa antes cualquier movimiento del dedo que estaba en cola
+    // (con el teléfono ocupado, un deslizamiento rápido no se confunde con "mantener")
+    const id=e.pointerId;LP.tm=setTimeout(()=>requestAnimationFrame(()=>setTimeout(()=>{if(LP.id===id&&!LP.on)lpStart()},0)),450)});
+  sw.addEventListener('pointermove',e=>{if(e.pointerId!==LP.id)return;
+    if(LP.mouse&&!(e.buttons&1)){end(e);LP.done=-1e9;return}// el botón ya no está apretado (se perdió el "soltar"): termina
+    if(!LP.on){if(Math.hypot(e.clientX-LP.x,e.clientY-LP.y)<=10)return;
+      // con el mouse, arrastrar a otro compás ya elige; con el dedo, moverse antes de tiempo es deslizar la partitura
+      if(LP.mouse&&(e.buttons&1)){const b=barAt(e.clientX,e.clientY);if(b>=0&&b!==LP.b0){clearTimeout(LP.tm);lpStart();lpMove(b)}}else{clearTimeout(LP.tm);LP.id=null}return}
+    if(lpEarly(e)&&Math.hypot(e.clientX-LP.x,e.clientY-LP.y)>10){lpUndo();LP.id=null;return}// era un deslizamiento
+    lpMove(barAt(e.clientX,e.clientY))});
+  const end=e=>{if(e.pointerId!==LP.id)return;clearTimeout(LP.tm);if(LP.on&&lpEarly(e))lpUndo();// era un toque: queda el salto normal
+    if(LP.on)LP.done=performance.now();LP.on=false;LP.id=null};
+  addEventListener('pointerup',end,true);addEventListener('pointercancel',end,true);
+  // mientras se elige con el dedo, la partitura no se desliza
+  sw.addEventListener('touchmove',e=>{if(LP.on&&!lpEarly(e)&&e.cancelable)e.preventDefault()},{passive:false});
+  sw.addEventListener('contextmenu',e=>{if(LP.id!==null||LP.on||performance.now()-LP.done<800)e.preventDefault()})})();
 // tocar un compás de la partitura: saltar ahí (en 🎧 sigue sonando desde ahí; practicando, espera que arranques)
 function barA(n){const b=S.song.bars,a0=b[n-1].t;let a=a0;for(const x of S.song.notes){if(x.t>=a0)break;if(x.g&&x.ta>=a0-1e-6)a=Math.min(a,x.t)}return a}
 function jumpBar(n){const r=range();if(n<r.f||n>r.t){toast('El compás '+n+' está fuera del tramo '+r.f+'–'+r.t+' · 🔁 para cambiarlo',2600);return}
