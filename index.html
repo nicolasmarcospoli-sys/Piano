@@ -244,6 +244,7 @@ body.dark #loopBox{background:rgba(240,170,90,.10);outline-color:rgba(240,170,90
   <div class="row"><span>Partitura oscura <span class="lbl">(descansa la vista)</span></span><button class="b" id="darkBtn">Off</button></div>
   <div class="row"><span>Nombres en las notas</span><div class="seg"><button class="b" data-names="0">No</button><button class="b" data-names="1">Do Re</button><button class="b" data-names="2">C D</button></div></div>
   <div class="row"><span>Dedos (digitación)</span><button class="b" id="fingBtn">On</button></div>
+  <div class="row"><span>Pedal automático <span class="lbl">(obras sin pedal escrito: la app lo pone al sonar)</span></span><button class="b" id="apdBtn">On</button></div>
   <div class="row"><span>Metrónomo</span><button class="b" id="metBtn">Off</button></div>
   <div class="row pr"><span>Cuenta previa <span class="lbl">(Tempo: un compás de clics)</span></span><button class="b" id="cinBtn">On</button></div>
   <div class="row pr"><span>Tempo progresivo <span class="lbl">(en bucle: +5 % al pasar 90 %)</span></span><button class="b" id="progBtn">Off</button></div>
@@ -527,8 +528,8 @@ function onMidi(e){const[st,d1,d2]=e.data,c=st&0xf0;if(c===0x90&&d2>0){awake();p
 // pedal del piano: S.ped = pisado ahora; el indicador compara con lo que pide la partitura
 function setPed(on){if(!!S.ped!==on)recEv('p',0,on?1:0);S.ped=on;S.pedSeen=true;pedUI()}
 let pedMisT=0;
-function pedUI(){const el=$('pedInd');if(!el)return;const has=!!(S.song&&S.song.pedal&&S.song.pedal.length);el.classList.toggle('vis',has||!!S.pedSeen);
-  const exp=has&&pedalDown(S.pos),warn=has&&practicing()&&pedMisT&&performance.now()-pedMisT>350;const app=!practicing()&&exp;// en 🎧 Escuchar se enciende cuando la app pisa el pedal
+function pedUI(){const el=$('pedInd');if(!el)return;const has=!!(S.song&&S.song.pedal&&S.song.pedal.length);el.classList.toggle('vis',has||!!S.pedSeen||!practicing()&&!!pedAuto());
+  const exp=has&&pedalDown(S.pos),warn=has&&practicing()&&pedMisT&&performance.now()-pedMisT>350;const app=!practicing()&&(exp||!has&&pedalSnd(S.pos));// en 🎧 Escuchar se enciende cuando la app pisa el pedal
   el.classList.toggle('on',!!S.ped||app);el.classList.toggle('exp',!!exp&&!S.ped&&!app);el.classList.toggle('warn',!!warn);
   const tx=warn?(exp?'Pisá el pedal':'Soltá el pedal'):'Ped';if(el.textContent!==tx)el.textContent=tx}
 // cada cuadro: ¿coincide tu pedal con el de la partitura? (con 0,35 s de gracia para el cambio)
@@ -551,6 +552,24 @@ const practicing=()=>S.act==='practice',waitOn=()=>practicing()&&S.mode==='wait'
 // pedal de resonancia: ¿está abajo en el tiempo t? (búsqueda binaria sobre los cambios)
 S.sus=new Set();
 function pedalDown(t){const P=S.song&&S.song.pedal;if(!P||!P.length)return false;let lo=0,hi=P.length-1,r=-1;while(lo<=hi){const mid=(lo+hi)>>1;if(P[mid].t<=t+1e-6){r=mid;lo=mid+1}else hi=mid-1}return r>=0&&P[r].d}
+// pedal automático (solo sonido): obras de estilo romántico/impresionista sin pedal escrito
+const AUTO_PED=/— (Chopin|Liszt|Satie|Debussy|Schubert|Grieg|Saint-Saëns)\b|Claro de Luna — 1|Para Elisa|Patética — 2|Appassionata — 2|Canon en re|Danubio|Salut d|Sueño de amor|Canción de cuna|Vals Op\.39|Intermezzo|Ave María|Nocturno|Yiruma|Kiss the Rain|River Flows|May Be|Love Me|Spring Waltz/,NO_AUTO_PED=/Scherzo|Pompa/;
+function autoPedal(s){if(s.pedal&&s.pedal.length||!AUTO_PED.test(s.title)||NO_AUTO_PED.test(s.title))return null;
+  const spb=60/(s.tempo||100),dl=Math.max(.05,Math.min(.3,.12/spb)),N=s.notes.filter(n=>!n.g).sort((a,b)=>a.t-b.t),P=[];
+  const semi=(a,b)=>{const d=((a-b)%12+12)%12;return d===1||d===11};let i=0,cur=null,cb=null,down=false,emp=0;
+  for(const b of s.bars){const parts=b.len>=4&&Math.abs(b.len/2-Math.round(b.len/2))<1e-6?2:1;// 4/4, 2/2, 12/8: medio compás; 3/4, 9/8: compás
+    for(let k=0;k<parts;k++){const t0=b.t+b.len*k/parts,t1=b.t+b.len*(k+1)/parts;while(i<N.length&&N[i].t<t0-1e-6)i++;
+      const pcs=new Set();let lo=1e9,bass=null;for(let j=i;j<N.length&&N[j].t<t1-1e-6;j++){const n=N[j];pcs.add(n.m%12);if(n.m<lo){lo=n.m;bass=n.m%12}}
+      if(!pcs.size){emp+=1/parts;if(emp>=1&&down){P.push({t:t0,d:false});down=false;cur=null}continue}emp=0;
+      const A=[...pcs];let inner=0;for(let x=0;x<A.length;x++)for(let y=x+1;y<A.length;y++)if(semi(A[x],A[y]))inner++;
+      if(inner>=3){if(down){P.push({t:t0,d:false});down=false}cur=null;continue}// por grados (escala, pasaje cromático): seco
+      if(!down||bass!==cb||A.some(p=>[...cur].some(c=>semi(c,p)))){if(down)P.push({t:t0,d:false});P.push({t:t0+dl,d:true});down=true;cur=new Set(A);cb=bass}
+      else for(const p of A)cur.add(p)}}
+  if(down)P.push({t:s.end,d:false});return P}
+const pedIn=(P,t)=>{if(!P||!P.length)return false;let lo=0,hi=P.length-1,r=-1;while(lo<=hi){const mid=(lo+hi)>>1;if(P[mid].t<=t+1e-6){r=mid;lo=mid+1}else hi=mid-1}return r>=0&&P[r].d};
+const pedAuto=()=>S.apd&&S.song&&!(S.song.pedal&&S.song.pedal.length)?S.song.apedal:null;
+// pedal con que SUENA la app: el escrito; si no hay, el automático
+function pedalSnd(t){const a=pedAuto();return a?pedIn(a,t):pedalDown(t)}
 function releaseSus(){for(const m of S.sus)noteOff(m);S.sus.clear()}
 const mine=n=>practicing()&&(S.hand==='B'||n.h===S.hand);
 const beatSec=()=>60/(S.song.tempo*S.speed/100);
@@ -593,7 +612,7 @@ function tick(ts){
     if(waitOn()&&S.waitIdx>=0){const t=S.song.notes[S.waitIdx].t;if(S.pos+adv>=t)adv=Math.max(0,t-S.pos)}
     const np=S.pos+adv;
     for(const n of S.song.notes){if(n.t>=np)break;if(n.t>=S.pos&&n.t>=ra&&n.t<r.z&&!mine(n)&&!n._auto){n._auto=1;S.sus.delete(n.m);noteOn(n.m,n.vx??(n.v||.5));S.autoOn.set(n.m,n.t+n.d);if(!S.held.has(n.m))fx.set(n.m,{t0:performance.now(),t1:0,c:n.h==='R'?'#5b8ed6':'#d4995a'})}}
-    const pd=pedalDown(np);if(pd!==!!S._pd){S._pd=pd;sndPedal(pd)}for(const[m,end]of S.autoOn){if(np>=end){if(pd)S.sus.add(m);else noteOff(m);S.autoOn.delete(m);const f=fx.get(m);if(f&&!S.held.has(m))f.t1=performance.now()}}if(!pd&&S.sus.size)releaseSus();
+    const pd=pedalSnd(np);if(pd!==!!S._pd){S._pd=pd;sndPedal(pd)}for(const[m,end]of S.autoOn){if(np>=end){if(pd)S.sus.add(m);else noteOff(m);S.autoOn.delete(m);const f=fx.get(m);if(f&&!S.held.has(m))f.t1=performance.now()}}if(!pd&&S.sus.size)releaseSus();
     const fb=Math.floor(np+1e-6),cin=np<ra-1e-6;if(fb!==S.lastBeat&&(fb>=ra||cin)&&adv>0){S.lastBeat=fb;const bar=S.song.bars.find(b=>fb>=b.t&&fb<b.t+b.len);click(cin?fb===S.cin0:bar&&Math.abs(fb-bar.t)<1e-6,cin)}
     S.pos=np;
     if(S.pos>=r.z){passEnd();if(S.loop)resetRun();else{setPlay(false);if(!$('result').classList.contains('show'))toast('Fin · ✔ '+S.ok+'  ✖ '+S.bad,3000)}}
@@ -623,7 +642,7 @@ function replayTick(dt){const P=S.replaying,E=P.ev,now=performance.now();P.clk+=
   const a=E[P.i-1],b=E[P.i];if(a)S.pos=b&&b.ms>a.ms?a.p+(b.p-a.p)*Math.min(1,(P.clk-a.ms)/(b.ms-a.ms)):a.p;
   // la otra mano (la que tocaba la app) vuelve a sonar en su lugar
   const r=range();for(const n of S.song.notes){if(n.t>=S.pos)break;if(n.t>=P.lp&&n.t>=r.a&&n.t<r.z&&!mine(n)){rOn(n.m,n.vx??(n.v||.5));S.autoOn.set(n.m,n.t+n.d);fx.set(n.m,{t0:now,t1:0,c:n.h==='R'?'#5b8ed6':'#d4995a'})}}
-  for(const[m,end]of S.autoOn)if(S.pos>=end){if(P.ped||pedalDown(S.pos))S.sus.add(m);else noteOff(m);S.autoOn.delete(m);const f=fx.get(m);if(f)f.t1=now}
+  for(const[m,end]of S.autoOn)if(S.pos>=end){if(P.ped||pedalSnd(S.pos))S.sus.add(m);else noteOff(m);S.autoOn.delete(m);const f=fx.get(m);if(f)f.t1=now}
   P.lp=Math.max(P.lp,S.pos);if(P.i>=E.length&&P.clk>=P.end)replayStop(true)}
 function replayStop(done){if(!S.replaying)return;S.replaying=null;for(const m of [...voices.keys()])noteOff(m);S.sus.clear();S.autoOn.clear();$('play').innerHTML=ic('play');resetRun();if(done)toast('Fin de tu pasada · ↺ para volver a intentar',2000)}
 
@@ -845,6 +864,7 @@ function onOff(id,v){$(id).classList.toggle('on',v);$(id).textContent=v?'On':'Of
 function setCin(v){S.cinOn=v;store.set('cin',v);onOff('cinBtn',v)}
 function setProg(v){S.prog=v;store.set('prog',v);onOff('progBtn',v)}
 setCin(store.get('cin',true));setProg(store.get('prog',false));
+S.apd=store.get('apd',true);onOff('apdBtn',S.apd);$('apdBtn').onclick=()=>{S.apd=!S.apd;store.set('apd',S.apd);onOff('apdBtn',S.apd);toast(S.apd?'Pedal automático: la app pisa el pedal en las obras que no lo traen escrito':'Pedal automático apagado',2400)};
 document.querySelectorAll('[data-sq]').forEach(b=>b.onclick=()=>setSq(+b.dataset.sq));seg('sq',S.sq);sndInfo();sndDownload(S.sq,true);
 $('cinBtn').onclick=()=>setCin(!S.cinOn);$('progBtn').onclick=()=>{setProg(!S.prog);if(S.prog)toast('En bucle: cada pasada de 90 % o más sube el tempo 5 %',2600)};
 $('menuBtn').onclick=e=>{e.stopPropagation();$('menu').classList.toggle('show')};
@@ -861,7 +881,7 @@ const idb=()=>new Promise((ok,ko)=>{const r=indexedDB.open('piano-practica',1);r
 async function dev(op,key,val){const db=await idb();return new Promise((ok,ko)=>{const tx=db.transaction('songs',op==='get'||op==='keys'?'readonly':'readwrite'),st=tx.objectStore('songs');
   const r=op==='get'?st.get(key):op==='keys'?st.getAllKeys():op==='del'?st.delete(key):st.put(val,key);r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
 async function loadXML(txt,name){
-  replayStop();S.lastRec=null;S.xml=txt;S.song=parseMusicXML(txt);if(name&&S.song.title==='Sin título')S.song.title=name;expressive(S.song);
+  replayStop();S.lastRec=null;S.xml=txt;S.song=parseMusicXML(txt);if(name&&S.song.title==='Sin título')S.song.title=name;expressive(S.song);S.song.apedal=autoPedal(S.song);
   const ms=S.song.notes.map(n=>n.m);S.mlo=Math.min(...ms);S.mhi=Math.max(...ms);fitRange();sndPrep(S.song);
   if(TR.on){TR.on=false;$('selBar').classList.remove('show')}S.loop=false;store.set('loop',false);
   S.from=1;S.to=S.song.bars.length;$('from').max=$('to').max=S.song.bars.length;syncRange();S.ok=S.bad=0;stats();setPlay(false);resetRun();
