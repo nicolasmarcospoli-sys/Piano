@@ -145,6 +145,7 @@ body.pc #bar{padding:5px 10px;gap:6px}body.pc .b{height:34px;min-width:36px;font
 .pop .sg button{flex:1;padding:9px 0;border:1px solid #2c313b;border-radius:7px;background:transparent;color:var(--fg);cursor:pointer;font:inherit}
 .pop .sg .on{background:#4b6b9a;border-color:#4b6b9a}
 .pop svg{width:18px;height:18px;flex:none}
+.pop .nt{font-size:11.5px;color:#8a91a3;padding:0 10px 6px;line-height:1.4;max-width:260px}
 /* mientras suena: barra mínima (obra · pausa · tempo · puntaje); tocarla la muestra completa 4 s */
 body.playing:not(.peek) #bar{padding-top:0;padding-bottom:0}
 body.playing:not(.peek) #bar>*:not(#curBtn):not(#play):not(#tempoSeg):not(#stats):not(.grow){display:none!important}
@@ -909,7 +910,8 @@ function renderHist(){const el=$('hist'),t=S.song&&S.song.title;if(!t){el.innerH
   const L=h.slice(-20),bars=L.map((x,i)=>`<rect x="${i*14}" y="${60-x.acc*.6}" width="10" height="${Math.max(1,x.acc*.6)}" rx="2" fill="${x.dom?'#3ecf8e':x.hand==='B'?'#6aa7ff':'#d4995a'}"></rect>`).join('');
   const done=window.EMBED?EMBED.filter(o=>mastered(o.title)).length:0,tot=window.EMBED?EMBED.length:0;
   const ps=practiceSummary();
-  const U=curUser(),needBk=Object.keys(hist()).length&&Date.now()-store.get('bk',0)>30*864e5;
+  // aviso de copia: desde la última copia o, si nunca exportó, desde la pasada más vieja (no a la primera pasada)
+  const U=curUser(),H0=hist(),first=Object.values(H0).reduce((m,a)=>Array.isArray(a)?a.reduce((k,x)=>Math.min(k,x&&x.d||k),m):m,Date.now()),needBk=Object.keys(H0).length&&Date.now()-Math.max(store.get('bk',0),first)>30*864e5;
   el.innerHTML=`<div class="row"><b>${esc(mark(t)+t)}</b>${U?`<span class="lbl">👤 ${esc(U.name)}</span>`:''}</div><div class="row"><span>⏱ Hoy <b>${fmtMin(ps.today)}</b> · semana <b>${fmtMin(ps.week)}</b>${ps.st>=2?` · 🔥 <b>${ps.st}</b> días seguidos`:''}</span></div>`+
    (needBk?`<div class="row" style="color:#d9c08a"><span>Hace más de 30 días que no guardás una copia del progreso</span><button class="b" id="expH2">⬇ Exportar</button></div>`:'')+
    (S.lastRec?`<div class="row"><span>Tu última pasada</span><button class="b" id="hListen">🎧 Escuchar</button></div>`:'')+
@@ -918,7 +920,7 @@ function renderHist(){const el=$('hist'),t=S.song&&S.song.title;if(!t){el.innerH
    +(top.length?`<div class="row lbl">Donde más fallás: ${top.map(([b,c])=>`<button class="b" data-pb="${b}">c.${b} (${c})</button>`).join(' ')}</div>`:'')
    :`<div class="row lbl">Todavía no hay pasadas. Terminá una pasada en 🎹 Practicar y queda guardada.</div>`)
    +`<div class="row lbl">★ Dominada: en Tempo, ambas manos, velocidad 100 %, obra completa y 95 % o más. ◐ = practicada.</div>
-   <div class="row"><span>Recorrido: <b>${done}</b> de ${tot} ⭐</span><button class="b" id="nextBtn">➡ Siguiente</button></div>
+   <div class="row"><span>Camino: <b>${done}</b> de ${tot} partituras ★</span><button class="b" id="nextBtn">➡ Siguiente</button></div>
    <div class="row"><span>Historial</span><span><button class="b" id="expH">⬇ Exportar</button> <label class="b">⬆ Importar<input id="impH" type="file" accept=".json,application/json" hidden></label></span></div>`;
   el.querySelectorAll('[data-pb]').forEach(b=>b.onclick=()=>practiceBar(+b.dataset.pb));if($('hListen'))$('hListen').onclick=()=>{el.classList.remove('show');replayStart()};
   $('nextBtn').onclick=()=>{if(!window.EMBED)return;const i=EMBED.findIndex(o=>!mastered(o.title));if(i<0)return toast('¡Recorrido completo! 🎉');
@@ -964,7 +966,7 @@ function renderDrawer(){const q=$('q').value.trim().toLowerCase(),cur=entry($('s
   let lastW=null,lastD=0;for(const w in info)if(info[w].last>lastD){lastD=info[w].last;lastW=w}let card=null;
   if(lastW&&info[lastW].st!=='dom'&&now-lastD<3*864e5)card={go:()=>selectV(variantOf(lastW)),w:lastW,k:'Seguir practicando',s:(info[lastW].pct?'mejor '+info[lastW].pct+' · ':'')+ago(lastD),b:'Continuar'};
   else if(rev.length)card={go:()=>selectV(variantOf(rev[0])),w:rev[0],k:'Repasar',s:'dominada · la tocaste por última vez '+ago(info[rev[0]].last),b:'Repasar'};
-  else if(nextW)card={go:()=>selectV('emb:'+nxI),w:nextW,k:'Siguiente del camino',s:'',b:'Empezar'};
+  else if(nextW)card={go:()=>selectV('emb:'+nxI),w:nextW,k:'Siguiente del camino',s:variants(nextW).length>1?(LVN[EMBED[nxI].lvl]||''):'',b:'Empezar'};
   $('dNext').innerHTML=card&&!q?`<div class="cont"><div style="min-width:0"><div class="lbl">${card.k}</div><div class="big">${esc(card.w)}</div>${card.s?`<div class="lbl">${card.s}</div>`:''}</div><button class="b go" id="dNextB">${card.b}</button></div>`:'';
   if(card&&!q)$('dNextB').onclick=()=>{card.go();closeDrawer()};
   for(const c of cats){const ws=c.works.filter(w=>!q||w.toLowerCase().includes(q));if(!ws.length)continue;
@@ -1194,17 +1196,20 @@ setDark(store.get('dark',false),true);
   if(store.get('midiOk',false))connectMIDI();
   setIcons();loadLibrary().then(()=>unlock(true));requestAnimationFrame(tick);if(location.protocol==='file:')setTimeout(()=>toast('Abierta como archivo: Chrome no deja cargar el piano grabado (suena Básico). Para el piano completo usá el acceso “Piano Práctica (local)” del escritorio o la web.',7000),1800)})();
 /* ---------- barra nueva: modo/mano y ⋯ en menús, nivel junto al título, barra mínima al tocar ---------- */
-(()=>{const HN={L:'Mano izq.',B:'Ambas manos',R:'Mano der.'},HL={L:'Izquierda',B:'Ambas',R:'Derecha'};
+(()=>{const HN={L:'Izq.',B:'Ambas',R:'Der.'},HL={L:'Izquierda',B:'Ambas',R:'Derecha'},MN={wait:'Espera',tempo:'Tempo'};
 const mb=$('modeBtn'),ob=$('moreBtn'),mm=$('modeMenu'),om=$('moreMenu'),lb=$('lvlBtn');
-window.barUI=()=>{mb.innerHTML=(S.act==='listen'?ic('listen')+' Escuchar':ic('keys')+' '+HN[S.hand])+' <span style="opacity:.55">▾</span>';
+window.barUI=()=>{mb.innerHTML=(S.act==='listen'?ic('listen')+' Escuchar':ic('keys')+' '+HN[S.hand]+' · '+MN[S.mode])+' <span style="opacity:.55">▾</span>';
   const bs=[...document.querySelectorAll('#lvlSeg .b')],on=bs.find(b=>b.classList.contains('on'));lb.textContent=bs.length>1&&on?on.textContent:''};
 const place=(m,btn)=>{m.classList.add('show');const r=btn.getBoundingClientRect(),w=m.offsetWidth;m.style.top=(r.bottom+4)+'px';m.style.left=Math.max(6,Math.min(innerWidth-w-6,r.right-w))+'px'};
 const closeP=()=>{mm.classList.remove('show');om.classList.remove('show');mb.classList.remove('open');ob.classList.remove('open')};
 function openMode(){closeP();const pr=S.act!=='listen';
   mm.innerHTML=`<div class="hd">Qué hacés</div><div class="it${pr?'':' sel'}" data-a="listen">${ic('listen')} Escuchar la obra</div><div class="it${pr?' sel':''}" data-a="practice">${ic('keys')} Practicar</div>`+
-    `<div class="hd">Mano que practicás</div><div class="sg">${['L','B','R'].map(h=>`<button data-h="${h}" class="${pr&&S.hand===h?'on':''}">${HL[h]}</button>`).join('')}</div>`;
+    `<div class="hd">Mano que practicás</div><div class="sg">${['L','B','R'].map(h=>`<button data-h="${h}" class="${pr&&S.hand===h?'on':''}">${HL[h]}</button>`).join('')}</div>`+
+    `<div class="hd">Cómo avanza</div><div class="sg">${['wait','tempo'].map(m=>`<button data-m="${m}" class="${pr&&S.mode===m?'on':''}">${MN[m]}</button>`).join('')}</div>`+
+    `<div class="nt">Espera: la obra te espera en cada nota. Tempo: sigue el pulso; así se gana la ★.</div>`;
   mm.querySelectorAll('[data-a]').forEach(e=>e.onclick=()=>{setAct(e.dataset.a);closeP()});
   mm.querySelectorAll('[data-h]').forEach(e=>e.onclick=()=>{if(S.act==='listen')setAct('practice');document.querySelector(`#bar [data-hand="${e.dataset.h}"]`).click();barUI();closeP()});
+  mm.querySelectorAll('[data-m]').forEach(e=>e.onclick=()=>{if(S.act==='listen')setAct('practice');document.querySelector(`#menu [data-mode="${e.dataset.m}"]`).click();barUI();closeP()});
   mb.classList.add('open');place(mm,mb)}
 function openMore(){closeP();
   const U=curUser();om.innerHTML=(U?`<div class="it" data-k="user">${ic('user')} ${esc(U.name)} <span class="r">cambiar</span></div>`:'')+`<div class="it" data-k="view">${ic('score')} Vista <span class="r">${VN[S.view]}</span></div><div class="it" data-k="snd">${ic(S.snd?'vol':'mute')} Sonido de la app <span class="r">${S.snd?'On':'Off'}</span></div>`+
@@ -1219,6 +1224,7 @@ mm.onclick=om.onclick=e=>e.stopPropagation();
 document.addEventListener('click',closeP);addEventListener('resize',closeP);
 lb.onclick=e=>{e.stopPropagation();const bs=[...document.querySelectorAll('#lvlSeg .b')],i=bs.findIndex(b=>b.classList.contains('on'));if(bs.length>1)bs[(i+1)%bs.length].click()};
 const _sa=setAct;setAct=a=>{_sa(a);barUI()};
+document.querySelectorAll('#menu [data-mode]').forEach(b=>b.addEventListener('click',()=>barUI()));
 const _rl=renderLvl;renderLvl=v=>{_rl(v);barUI()};
 const _sp=setPlay;setPlay=p=>{_sp(p);const was=B.classList.contains('playing');B.classList.toggle('playing',!!p);B.classList.remove('peek');closeP();if(was!==!!p)dispatchEvent(new Event('resize'))};
 $('bar').addEventListener('click',e=>{if(!B.classList.contains('playing')||B.classList.contains('peek')||e.target.closest('#play'))return;
